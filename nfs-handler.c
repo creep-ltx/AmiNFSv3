@@ -711,13 +711,17 @@ static void pk_sattr(const struct NfsArgs *na)
     else pk_u32(0);                    /* 2 = SET_TO_CLIENT_TIME */
 }
 
+#define NFS3ERR_JUKEBOX 10008
+#define JUKEBOX_RETRIES 4
+
 /* returns 0 ok (u at status word), else DOS error */
 static LONG nfs_call(ULONG proc, const struct NfsArgs *na, struct UB *u,
                      const UBYTE *verf /* 8 bytes for READDIRPLUS, else NULL */)
 {
-    LONG try, err;
+    LONG transport_errors = 0, err;
+    ULONG retries = 0;
 
-    for (try = 0; try < 2; try++) {
+    while (transport_errors < 2) {
         err = net_up();
         if (err) return err;
 
@@ -760,7 +764,19 @@ static LONG nfs_call(ULONG proc, const struct NfsArgs *na, struct UB *u,
             pk_opaque(na->fh2, na->fh2len);
             pk_name(na->name2);
         }
-        if (rpc_finish(g_sock, u)) return 0;
+        if (rpc_finish(g_sock, u)) {
+            /* RFC 1813 section 2.6. Peek without consuming the caller's
+             * status word. Only a definite JUKEBOX merits a delayed retry.
+             * rpc_begin assigns a new XID on the same connection. */
+            struct UB peek = *u;
+            if (ub_u32(&peek) != NFS3ERR_JUKEBOX || peek.err ||
+                retries == JUKEBOX_RETRIES)
+                return 0;
+            Delay(5UL << retries);     /* 5, 10, 20, 40 DOS ticks */
+            retries++;
+            continue;
+        }
+        transport_errors++;
         DBG("transport error, reconnecting");
         drop_conn();
     }
