@@ -348,4 +348,7 @@ wrong RSIZE/WSIZE defaults and DEPTH limit.
 Verified in FS-UAE (3.2.1) with the handler from the archive, against
 this PC's export: list, type, > and >>, 2 MB both ways identical,
 MakeDir, Rename, Delete, assign into a drawer, NFSDismount and remount.
-The JUKEBOX answer itself was not provoked. Not yet on the real A1200.
+The JUKEBOX answer itself was not provoked. The same tests passed on the
+real A1200 as NFS7: from RAM: (20 MB both ways identical, 20 redirected
+files in a row), then INSTALLED there without a reboot
+(L:nfs-handler-0.2b3.bak kept); both daily shares list as before.
