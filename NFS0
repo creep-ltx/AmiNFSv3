@@ -1,35 +1,24 @@
-/* NFS0 - mount a Linux NFSv3 export via nfs-handler.
- * Drop in DEVS:DOSDrivers (with an icon) for automount, or keep in
- * SYS:Storage/DOSDrivers and 'Mount NFS0:' by hand.
- * Startup is "host:/export/path"; host is a dotted quad or a
- * hostname (FQDN) resolved by the TCP stack. */
+/* NFS0 - mounts an NFSv3 share with L:nfs-handler.
+ *
+ * Edit the Startup line, then:  Mount SYS:Storage/DOSDrivers/NFS0
+ * To mount at every boot, move this file to DEVS:DOSDrivers.
+ * To unmount:                   NFSDismount NFS0:              */
 Handler    = L:nfs-handler
 StackSize  = 16384
 Priority   = 5
 GlobVec    = -1
 Startup    = "192.168.1.10:/srv/amiga VOLUME=Linux TZ=+2 RSIZE=65536 WSIZE=16384 DEPTH=8"
 
-/* Startup is "host:/export/path [options]"; host is a dotted quad or
- * a hostname (FQDN), resolved through the running TCP stack (hosts
- * file / DNS).
- * Options: VOLUME=name  Workbench/volume name (default: export leaf)
- *          UID=n GID=n  AUTH_UNIX identity (default 1000/1000)
- *          TZ=[+|-]H[:MM]  hours east of UTC for displayed dates
- *                       (NFS times are UTC; the Amiga has no zone)
- *          RSIZE=n WSIZE=n  transfer chunk bytes, 4096..131072
- *                       (defaults 131072/65536; small-memory machines
- *                       can shrink; Emu68 lwIP: keep WSIZE <= 65536)
- *          CHARSET=UTF8|RAW  filename encoding on the server
- *                       (default UTF8: Amiga Latin-1 names are
- *                       converted both ways; RAW passes bytes through)
- *          DEPTH=1..4   write pipelining. 1 (default) = one WRITE at a
- *                       time, always safe. 2+ keeps that many RPCs in
- *                       flight - measured best on Emu68 lwIP with
- *                       RSIZE=65536 WSIZE=16384 DEPTH=8 (~13 MB/s
- *                       both directions). Small chunks + deep pipeline
- *                       = streaming; large WSIZE + depth is poison on
- *                       lwIP. CPU-bound machines with real NICs gain
- *                       little from depth; leave at 1 there.
- * Mount from Storage with:  Mount SYS:Storage/DOSDrivers/NFS0
- * (Mount X: FROM file needs classic MountList stanzas, not this format.)
- * Dismount cleanly with:    NFSDismount NFS0:  */
+/* Startup = "server:/path [options]". The server is an address or a
+ * hostname.
+ *
+ * VOLUME=name       Volume name (default: last part of the path)
+ * UID=n GID=n       User and group sent to the server (1000, 1000)
+ * TZ=[+|-]H[:MM]    Hours east of UTC, for file dates (0)
+ * CHARSET=UTF8|RAW  Filename encoding on the server (UTF8)
+ * RSIZE=n WSIZE=n   Bytes per read and write request,
+ *                   4096 to 131072 (65536, 32768)
+ * DEPTH=1..8        Requests in flight during large transfers (1)
+ *
+ * The RSIZE, WSIZE and DEPTH values above suit a PiStorm with Emu68.
+ * On other machines, start without them. See AmiNFSv3.doc.         */

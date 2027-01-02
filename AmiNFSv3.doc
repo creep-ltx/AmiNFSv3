@@ -1,10 +1,9 @@
-                    AmiNFSv3 0.2b3 - documentation
-                    ============================
+                    AmiNFSv3 0.2b4 - documentation
+                    ==============================
 
-  An NFSv3 client filesystem for AmigaOS 2.0+. Mounts a directory
-  exported by a Linux machine or a NAS as an ordinary Amiga volume:
-  it gets a device name, a volume name, a Workbench icon, and every
-  program simply uses it as a disk.
+  AmiNFSv3 mounts a directory shared by a Linux machine or a NAS as
+  an ordinary Amiga volume. Workbench, the Shell and every program
+  use it like any other disk.
 
   Source, issues and newest version:
   https://github.com/creep-ltx/AmiNFSv3
@@ -13,22 +12,16 @@
   1. REQUIREMENTS
   ---------------
 
-  - AmigaOS 2.0 or newer (developed and tested on 3.2). Any CPU:
-    the binary is plain 68000 code.
-  - A TCP/IP stack providing bsdsocket.library V4: Roadshow,
-    AmiTCP, Miami, Genesis, or the Emu68 lwIP stack. AmiNFSv3 is
-    developed against the Emu68 lwIP stack; reports from other
-    stacks are welcome.
-  - An NFSv3 server. A stock Linux kernel nfsd works as-is, and so
-    does a Synology NAS. NFSv2-only servers are not supported -
-    modern Linux cannot serve v2 anyway, which is what stranded the
-    classic ch_nfsc-lineage clients and prompted this handler.
-    (Stefan Franke's nfs3 on Aminet is a v3 mount utility;
-    AmiNFSv3 is a full DOSDriver filesystem with mount options,
-    automount and a clean dismount.)
-  - About 130 KB of memory per mounted device at default settings
-    (handler code plus transfer buffers; the buffers follow the
-    RSIZE/WSIZE options).
+  - AmigaOS 2.04 or newer, any 68000 or better.
+  - A TCP/IP stack with bsdsocket.library 4 or newer. Developed and
+    tested with the stack built into Emu68. Others, such as
+    Roadshow, AmiTCP, Miami and Genesis, should work but have not
+    been tested; reports are welcome.
+  - An NFSv3 server that accepts TCP, such as Linux or a Synology
+    NAS. Servers that only speak NFSv2 are not supported.
+  - About 135 KB of memory per mounted share with the default
+    settings. Most of it is transfer buffers, sized by RSIZE and
+    WSIZE.
 
 
   2. INSTALLATION
@@ -36,32 +29,28 @@
 
   1. Copy nfs-handler to L:
   2. Copy NFSDismount to C:
-  3. Copy the NFS0 DOSDriver (and its icon) somewhere sensible and
-     edit its Startup line - host, export path, options (section 3).
-
-  For mount-on-demand, keep the DOSDriver in SYS:Storage/DOSDrivers
-  and mount it by path:
+  3. Copy NFS0 and its icon to SYS:Storage/DOSDrivers
+  4. Edit the Startup line in NFS0 (section 3)
+  5. Mount it:
 
       Mount SYS:Storage/DOSDrivers/NFS0
 
-  For automount at every boot, drag it into DEVS:DOSDrivers. The
-  handler connects lazily - nothing touches the network until the
-  first access - so it is safe to mount before the TCP stack is up.
+  To mount at every boot, move NFS0 to DEVS:DOSDrivers. The network
+  does not have to be up at that point: the handler connects at the
+  first access.
 
-  Several mounts run side by side: copy the file to NFS1, NFS2, ...
-  and give each its own Startup line. Each device is a separate
-  handler process with its own connection and its own volume.
+  For more shares, copy the file to NFS1, NFS2 and so on, each with
+  its own Startup line.
 
-  Note that `Mount NFS0: FROM file` does NOT accept DOSDriver-format
-  files (it expects a classic MountList with a `NFS0:` stanza) -
-  mount by direct path as shown above, or from DEVS:DOSDrivers by
-  plain `Mount NFS0:`.
+  `Mount NFS0: FROM file` does not work with this kind of file. Use
+  the full path as above, or `Mount NFS0:` when the file is in
+  DEVS:DOSDrivers.
 
 
-  3. THE DOSDRIVER AND ITS OPTIONS
-  --------------------------------
+  3. THE MOUNT FILE AND ITS OPTIONS
+  ---------------------------------
 
-  A minimal DOSDriver:
+  The smallest mount file:
 
       Handler    = L:nfs-handler
       StackSize  = 16384
@@ -69,249 +58,196 @@
       GlobVec    = -1
       Startup    = "192.168.1.10:/srv/amiga"
 
-  Startup is `host:/export/path`, optionally followed by options,
-  all inside one pair of quotes. The host is a dotted-quad address
-  or a hostname/FQDN, resolved through the running TCP stack (hosts
-  file or DNS). Options:
+  Startup is "server:/path", followed by any options, all inside one
+  pair of quotes. The server is an IP address or a hostname that the
+  TCP/IP stack can look up.
 
-  VOLUME=name    The volume name - what Workbench shows and what
-                 `name:` resolves to. Default: the last component
-                 of the export path.
+  VOLUME=name    The volume name. Default: the last part of the
+                 path.
 
-  UID=n GID=n    The identity sent with every request (AUTH_UNIX).
-                 Default 1000/1000. Match this to the file owner on
-                 the server, or export with all_squash (section 4)
-                 and forget about it. For a Synology, use the ids
-                 the NAS assigned your user (section 5).
+  UID=n GID=n    The user and group sent to the server. Default 1000
+                 and 1000. They must match the owner of the files,
+                 unless the server maps everyone to one user with
+                 all_squash (section 4).
 
-  TZ=[+|-]H[:MM] Hours east of UTC. NFS timestamps are UTC and the
-                 Amiga clock usually is not; TZ=+2 makes dates read
-                 as local wall-clock time both ways (displayed
-                 dates, and SetDate back). Default 0.
+  TZ=[+|-]H[:MM] Hours east of UTC. NFS stores dates in UTC; with
+                 TZ=+2 they are shown and set in local time two
+                 hours ahead. Default 0. Summer time is not
+                 automatic.
 
-  RSIZE=n        Transfer chunk sizes in bytes, 4096..131072,
-  WSIZE=n        default 65536/32768. Larger values cost memory
-                 (the buffers are sized from these) and can help
-                 fast setups; see section 7 before turning them up.
+  CHARSET=UTF8   How filenames are stored on the server. UTF8, the
+  CHARSET=RAW    default, converts them to and from the Amiga's
+                 Latin-1. Characters that Latin-1 lacks, such as the
+                 euro sign, show as '?', and those files cannot be
+                 opened. RAW converts nothing: use it if the server
+                 stores Latin-1, or to reach files with accented
+                 names written by version 0.2b1 or older.
 
-  CHARSET=UTF8   How filenames are encoded on the server. Amiga
-  CHARSET=RAW    names are ISO-8859-1 (Latin-1); Linux, TrueNAS and
-                 Synology store names as UTF-8. The default, UTF8,
-                 converts both ways at the wire, so 'Ete.info' with
-                 accents reads and writes correctly from both sides.
-                 Characters that do not exist in Latin-1 (euro sign,
-                 emoji, CJK) show as '?' and cannot be opened from
-                 the Amiga. RAW passes bytes through unchanged, for
-                 a server that really stores Latin-1 or to reach
-                 names written by older AmiNFSv3 versions.
+  RSIZE=n        Bytes per read and write request, 4096 to 131072.
+  WSIZE=n        Default 65536 and 32768. Larger values use more
+                 memory. See section 7.
 
-  DEPTH=1..8     Write/read pipelining: how many NFS requests the
-                 handler keeps in flight during large transfers.
-                 The default 1 is the plain synchronous handler -
-                 one request at a time, the safe choice everywhere.
-                 Higher values overlap the per-request latency and
-                 can multiply large-file speed on fast stacks;
-                 section 7 has measured combinations. Data safety
-                 is identical at every depth: requests are matched
-                 by transaction id, only contiguously-acknowledged
-                 bytes are ever reported, short transfers re-issue
-                 their tail, and a dead connection is replayed from
-                 the last safe byte (NFS writes are idempotent, so
-                 a replay can never corrupt).
+  DEPTH=1..8     How many requests may be in flight at once during
+                 large transfers. Default 1. Higher values can make
+                 large files much faster on a fast TCP/IP stack. See
+                 section 7.
 
 
   4. THE LINUX SERVER
   -------------------
 
-  One line in /etc/exports:
+  Add one line to /etc/exports:
 
       /srv/amiga 192.168.1.0/24(rw,insecure,no_subtree_check,all_squash,anonuid=1000,anongid=1000)
 
-  then `exportfs -ra` (and `systemctl enable --now nfs-server` the
-  first time). The pieces that matter:
+  Then run `exportfs -ra`. The first time, also start the server
+  with `systemctl enable --now nfs-server`.
 
-  - `insecure` is required: Amiga stacks do not use privileged
-    source ports.
-  - `all_squash,anonuid=...` maps every access to one server user,
-    which makes UID handling a non-issue for a single-user Amiga.
-  - The subnet restriction means testing from the server itself
-    via 127.0.0.1 is refused - test via the LAN address.
+  - insecure is required: Amiga TCP/IP stacks do not use the low
+    port numbers the server otherwise insists on.
+  - all_squash with anonuid and anongid makes every file belong to
+    one user on the server, so UID= and GID= are not needed.
+  - 192.168.1.0/24 is the network that may connect. Change it to
+    yours.
 
-  If the server runs a firewall (ufw, firewalld, nftables), open
-  TCP ports 111 (rpcbind), 2049 (nfsd) and the mountd port (see
-  /etc/nfs.conf; often 20048) to your LAN. This is worth stating
-  loudly: a default-deny host firewall silently eats the Amiga's
-  connections while everything the server itself initiates still
-  works - it looks exactly like a Amiga-side bug and is not.
+  If the server has a firewall, open TCP ports 111 and 2049 and the
+  mountd port (often 20048, see /etc/nfs.conf). With ufw:
 
       ufw allow from 192.168.1.0/24 to any port 111,2049,20048 proto tcp
 
 
-  5. A NAS (SYNOLOGY)
-  -------------------
+  5. A SYNOLOGY NAS
+  -----------------
 
-  Enable NFS in DSM (Control Panel -> File Services), give the
-  shared folder an NFS permission entry for your LAN, and mount:
+  Turn on NFS in DSM (Control Panel, File Services), and give the
+  shared folder an NFS permission for your network. Then mount it:
 
       Startup = "192.168.1.20:/volume1/homes/you VOLUME=NAS UID=1026 GID=100"
 
-  The UID/GID are the ones the NAS assigned your user - check with
-  `id` over SSH, or by looking at any file you own from another
-  machine. Nothing else is needed; a Synology speaks NFSv3 over TCP
-  out of the box.
+  UID and GID are the numbers the NAS gave your user. The command
+  `id` over SSH shows them.
 
 
   6. DAILY USE
   ------------
 
-  Mount as above. Both the device name (NFS0:) and the volume name
-  (whatever VOLUME= says) work in paths once the handler has run;
-  the volume appears on Workbench with a disk icon.
+  Both the device name (NFS0:) and the volume name work in paths.
+  The volume name and the Workbench icon appear after the first
+  access to the device.
 
-  The volume wears the system default disk icon. To give it its own,
-  either put a def_NFS0.info (matching your device name) into
-  ENVARC:Sys/ - the same per-device mechanism the OS uses for
-  def_RAM.info and def_cd0.info, and nothing is added to the share -
-  or drop a disk.info into the export's root on the server, which
-  travels with the share instead.
+  Upper and lower case do not matter when a file is opened. If the
+  server has several names that differ only in case, type the exact
+  one.
 
-  Dismount:
+  To give the volume its own icon, put def_NFS0.info in ENVARC:Sys,
+  or disk.info in the top directory of the share.
+
+  To unmount:
 
       NFSDismount NFS0:
 
-  This refuses while any file or lock on the volume is open, removes
-  the volume from the system cleanly, and the handler exits. The
-  device stays known: the next access to NFS0: starts a fresh
-  handler, loading L:nfs-handler anew from disk - which also means
-  replacing the handler binary never needs a reboot. Note that a
-  relaunch reuses the Startup line the device was first mounted
-  with; changed options in the DOSDriver file take effect at the
-  next fresh Mount (after a reboot, if the device already exists).
+  This is refused while a program has a file or drawer open on the
+  volume. The next access to NFS0: starts the handler again.
 
-  Filenames are converted between the Amiga's Latin-1 and the
-  server's UTF-8 (see CHARSET= in section 3): accented names look
-  the same from both worlds. Lookups are case-insensitive the Amiga
-  way even though the server is case-sensitive - accented letters
-  included - and if exactly one entry matches regardless of case,
-  it is used.
+  To update AmiNFSv3, unmount every NFS device and copy the new
+  nfs-handler to L:. No reboot is needed. Changes to the options in
+  a mount file take effect after a reboot.
 
 
   7. PERFORMANCE
   --------------
 
-  The defaults are chosen to behave everywhere: modest buffers, no
-  pipelining. What to try, by setup - and measure, path quality
-  varies more than settings do:
+  The default settings suit any machine. Values to try:
 
-  Emu68 / PiStorm (lwIP stack):
+  PiStorm with Emu68's own TCP/IP stack:
       RSIZE=65536 WSIZE=16384 DEPTH=8
-      Small chunks with a deep pipeline stream best on this stack;
-      large WSIZE values combined with depth stall badly (a blocked
-      send beyond the stack's real buffer waits on a coarse timer).
-      Measured on an A1200/PiStorm against Linux over one Wi-Fi
-      hop: 13-14 MB/s both directions with c:Copy, 65 MB/s reads
-      with a 512 KB application buffer.
+      Do not combine a large WSIZE with a high DEPTH here: writing
+      becomes very slow.
 
-  Real NIC, fast stack (Roadshow + Zorro card):
-      Start with defaults, then try RSIZE=131072 WSIZE=65536, then
-      DEPTH=2..4. The NIC will likely be the ceiling.
+  Zorro network card:
+      Start with the defaults, then try RSIZE=131072 WSIZE=65536,
+      then DEPTH=2 to 4. Not measured.
 
-  PCMCIA NIC or 8 MB-class machines:
-      RSIZE=16384 WSIZE=16384 (small buffers, ~40 KB total). The
-      NIC is the ceiling; depth changes little on a CPU-bound
-      machine and nothing on the bus-bound part.
+  PCMCIA network card, or little memory:
+      RSIZE=16384 WSIZE=16384. Not measured.
 
-  Two structural notes. Directories of many small files are bound
-  by per-file round trips (open/create/close each cost a few), not
-  bandwidth - around 143 files/s read and 45 files/s written on the
-  reference setup. And large-file speed follows the size of the
-  reads an application makes: a program reading in 256 KB blocks
-  gets several times the throughput of one reading 16 KB at a time,
-  because the handler can only pipeline within one request.
+  Measured with version 0.1 on an A1200 with PiStorm, against a
+  Linux server on Wi-Fi, with the first set of values:
+
+      22.8 MB file, C:Copy             14.2 MB/s read, 13.1 write
+      2.5 GB file, 512 KB buffer       65.6 MB/s read
+      100 files of 10 KB               143 files/s read, 45 write
+
+  Programs that read in large blocks are faster, since DEPTH only
+  helps within one read or write. With many small files, most of the
+  time goes to opening and closing them.
 
 
-  8. LIMITS AND HONEST NOTES
-  --------------------------
+  8. LIMITS
+  ---------
 
-  - File sizes: correct up to 4 GB. Above 2 GB the handler is
-    exact, but AmigaDOS itself is not: FileInfoBlock sizes are
-    signed 32-bit (some programs will show negative sizes), and
-    Seek cannot address past 2 GB. Reading a 2.5 GB file start to
-    finish works and was verified byte-exact.
-  - Writes are UNSTABLE with a COMMIT when a file is closed (or on
-    Flush). The server's write verifier is checked throughout: if
-    the server restarts while a file is open, the Close fails with
-    an error rather than pretending the data survived.
-  - Protection bits: r and w/d map to the server mode (rwed on the
-    Amiga side is mode 644, `Protect rd` gives 444). Directories
-    always keep the server's execute bit so they stay traversable.
-    The e bit and comments are not stored (SetComment returns an
-    error rather than quietly dropping the comment).
-  - Timestamps are stored in UTC on the server; use TZ=.
-  - Symbolic and hard links on the server are not followed.
-  - The host may be a dotted-quad address or a hostname/FQDN; names
-    are resolved via the TCP stack's resolver when a connection is
-    (re)established.
-  - A server that goes away mid-operation costs a timeout (about
-    ten seconds) and the operation fails with an error; the next
-    access reconnects. A handler survives server reboots.
+  - Files can be up to 4 GB. Above 2 GB some programs show a wrong
+    size, and Seek() does not reach past 2 GB, because AmigaDOS uses
+    signed 32-bit numbers.
+  - Filenames can be up to 106 characters.
+  - Written data is confirmed by the server when the file is closed.
+    If the server restarts before that and loses data, Close()
+    returns an error.
+  - Protection bits: read and write are stored on the server; write
+    and delete are the same bit there. The other bits and file
+    comments are not stored.
+  - Links on the server are not followed.
+  - If the server stops answering, the operation fails after about
+    ten seconds. The next access connects again.
+  - If the server answers that a file is temporarily busy, the
+    request is repeated up to four times, which takes up to 1.5
+    seconds. Large transfers with DEPTH above 1 do not retry.
+  - Each NFSDismount leaves about 35 KB of memory in use until the
+    next reboot.
 
 
   9. TROUBLESHOOTING
   ------------------
 
-  The handler reports its life through the kernel debug channel
-  (KPrintF): mount events, the addresses it connects to, and every
-  error path, prefixed `AmiNFSv3:`. Capture it with Sashimi (Aminet)
-  or any serial-debug catcher. First things to check when a mount
-  gives "device not mounted" errors:
+  If a mount gives "device not mounted":
 
-  - Can anything else on the LAN reach the server's NFS? (A phone
-    app or second PC rules the server in or out.)
-  - The server firewall (section 4) - the classic silent failure.
-  - The export line: `insecure` present? subnet right?
-  - `showmount -e <server>` on the server itself lists what is
-    actually exported where.
+  - Check the server's firewall (section 4).
+  - Check that the export line has `insecure` and the right network.
+  - Run `showmount -e` on the server to see what it shares.
+  - Try the share from another computer.
+
+  The handler reports connections and errors on the debug output,
+  with lines that start with "AmiNFSv3:". Sashimi from Aminet shows
+  them.
 
 
   10. HISTORY
   -----------
 
-  0.2b3  Assigns into an NFS drawer. A path such as LIBS:x.library
-       or DEVS:x.device, where LIBS:/DEVS: points into a drawer on
-       the server (also as an ADD to a multi-assign), was looked up
-       from the export's root and not found; it now starts in the
-       assign's drawer. The host in Startup may be a hostname,
-       resolved by the TCP stack (hosts file or DNS). Open files
-       answer the 2.0 file-handle packets (NameFromFH,
-       DupLockFromFH, ParentOfFH, OpenFromLock). Hostnames and the
-       assign rule from Harald Kueller (github.com/hkueller).
+  0.2b4  Retries when a file is temporarily busy. A server can
+       answer a request with "try again later" (NFS3ERR_JUKEBOX),
+       for example when another computer has the file open. That was
+       passed on as an error, so redirecting Shell output to a share
+       could fail the first time and work the second. The request is
+       now repeated up to four times, with growing pauses. Large
+       transfers with DEPTH above 1 do not retry yet. By Bjoern
+       Hutmacher (github.com/zyonee). The documentation is
+       rewritten, and the defaults listed in NFS0 are corrected.
 
-  0.2b2  Accented filenames. Names are converted between the
-       Amiga's Latin-1 and the server's UTF-8, so accented names
-       (Swedish, French, German...) look the same from both sides
-       (new CHARSET= option, default UTF8); characters Latin-1
-       lacks show as '?'. Case-insensitive lookups now also
-       match accented letters. Contributed by
-       Renaud Schweingruber (github.com/TuKo1982), whose
-       nfs-handler on Aminet (comm/net/nfs-handler_rs) builds on
-       AmiNFSv3. The Makefile also finds the compiler on PATH or in
-       the ApolloCrossDev tree.
+  0.2b3  Assigns into drawers on the server work. Paths such as
+       LIBS:x.library were looked up from the top of the share, not
+       from the drawer the assign points to. The server can be given
+       by hostname. Open files answer NameFromFH, DupLockFromFH,
+       ParentOfFH and OpenFromLock. Hostnames and the assign rule by
+       Harald Kueller (github.com/hkueller).
 
-  0.2b1  Fixed drawer names. Asked for the drawer above a lock
-       (ParentDir), the handler gave a lock without a name, so the
-       full name DOS builds from them (NameFromLock) read "?" for
-       every drawer above the last - Work:?/BBS Style - and a
-       file manager or file requester could not open the path it
-       got. Such a drawer is now named from its parent's listing; a
-       lock remembers the drawer it was found in, so the parent of a
-       file is that drawer, not the root; a lock taken as "a/b/" or
-       "/" is named after what it reached. Built with Bebbo's own
-       optimizer pass off (-fbbb=-): with it, the fix was compiled
-       away. Speed unchanged.
+  0.2b2  Accented filenames are converted between Latin-1 and UTF-8
+       (new option CHARSET=), and are found regardless of case. By
+       Renaud Schweingruber (github.com/TuKo1982), whose own
+       nfs-handler (Aminet, comm/net/nfs-handler_rs) builds on
+       AmiNFSv3.
 
-  0.1  First release. NFSv3 over TCP; read and write; UNSTABLE
-       writes with COMMIT-on-close and verifier tracking; VOLUME,
-       UID/GID, TZ, RSIZE/WSIZE, DEPTH mount options; pipelined
-       transfers with fault-injection-tested recovery; NFSDismount;
-       case-insensitive lookups; reboot-free handler upgrades.
+  0.2b1  Fixed: a few drawers deep, programs saw paths such as
+       Work:?/BBS Style and could not open them.
+
+  0.1  First release.

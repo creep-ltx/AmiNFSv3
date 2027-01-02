@@ -1,90 +1,102 @@
 # AmiNFSv3
 
-An NFSv3 client filesystem for AmigaOS — mount a Linux export or a
-NAS share as an ordinary Amiga volume. A DOS handler speaking the
-packet protocol on one side and SunRPC/XDR/MOUNT3/NFS3 over TCP
-through `bsdsocket.library` on the other. Drop the DOSDriver icon in
-`DEVS:DOSDrivers` for automount, or keep it in Storage and `Mount`
-from the CLI; `NFSDismount` stops a handler cleanly and the next
-access remounts it fresh.
+An NFSv3 client filesystem for AmigaOS. It mounts a directory shared by a
+Linux machine or a NAS as an ordinary Amiga volume, which Workbench, the
+Shell and every program use like any other disk.
 
-Why write a new one: the classic Amiga NFS clients descend from
-`ch_nfsc` (1994) — NFSv2 over UDP — and modern Linux kernels have
-**removed NFSv2 serving entirely** (no `CONFIG_NFSD_V2`, and
-nfs-utils disables UDP), so that lineage has no server left to talk
-to. Stefan Franke's `nfs3` mount utility (Aminet, 2022) speaks v3;
-AmiNFSv3 approaches the job as a full DOSDriver filesystem — boot
-automount, volume names, mount options, a clean dismount — with
-verified write semantics and pipelined transfers, against a stock
-kernel `nfsd` or a Synology NAS unchanged.
+Downloads: [Releases](https://github.com/creep-ltx/AmiNFSv3/releases) and
+[Aminet](https://aminet.net/package/comm/net/AmiNFSv3) (`comm/net/AmiNFSv3.lha`)
 
-Repo: <https://github.com/creep-ltx/AmiNFSv3> (canonical home).
+## Features
 
-**Status: 0.2b3 (pre-release).** Every build boot-verified on real
-hardware (A1200 + PiStorm/Emu68) against Linux kernel nfsd and
-Synology DSM; every transfer in the log below byte-compared on the
-server side, most of them minimum-of-3 with the fault injectors on.
-The binary is 68000-clean (verified by disassembly scan) and safe by
-default: pipelining is off (`DEPTH=1` *is* the plain synchronous
-path), buffers are ~100 KB. Fair warning with the fair claim: the
-Amiga-side stacks exercised so far are Emu68's lwIP `bsdsocket` —
-Roadshow/AmiTCP-family testing is still ahead.
+- Reads and writes files up to 4 GB
+- Mounts at boot from `DEVS:DOSDrivers`, or by hand with `Mount`
+- Several shares at once, each with its own device and volume name
+- Converts filenames between the Amiga's Latin-1 and the server's UTF-8
+- Finds files regardless of upper and lower case, as on other Amiga disks
+- Assigns can point into drawers on the server, such as `LIBS:` or `LOCALE:`
+- Server given by address or hostname
+- Reports an error when a file is closed if the server restarted and lost data
+- Reconnects by itself when the server comes back
+- Retries when the server answers that a file is temporarily busy
+- Unmounts with `NFSDismount`; a new version can be installed without a reboot
 
-## Speed
+## Requirements
 
-Measured, not vibed — on the reference machine (A1200 + PiStorm,
-Wi-Fi-attached Linux server), with the tuned options
-(`RSIZE=65536 WSIZE=16384 DEPTH=8`):
+- AmigaOS 2.04 or newer, any 68000 or better
+- A TCP/IP stack with `bsdsocket.library` 4 or newer
+- An NFSv3 server that accepts TCP, such as Linux or a Synology NAS
+- About 135 KB of memory per mounted share with the default settings
 
-| workload                        | result                    |
-|---------------------------------|---------------------------|
-| 22.8 MB file via `c:Copy`       | 14.2 MB/s read, 13.1 write |
-| 2.5 GB file, 512 K-buffer reader | **65.6 MB/s sustained**   |
-| 2.5 GB via a 64 K-buffer app    | 11.4 MB/s                 |
-| 100 × 10 KB files               | 143/s read, 45/s write    |
-
-Writes go UNSTABLE with a COMMIT at close and the write verifier
-tracked per file — a server that restarts mid-file fails the
-`Close()` loudly instead of losing bytes silently. The pipelined
-paths (reads and writes both) were driven through every failure mode
-by built-in fault injectors — simulated short transfers and
-transport death — to byte-identical results before any speed was
-claimed. On a CPU-bound real-NIC machine the pipeline buys little
-and costs nothing: leave `DEPTH` alone and you have the synchronous
-handler.
-
-## What's in the drawer
-
-- `nfs-handler` — the filesystem, goes in `L:`
-- `NFSDismount` — clean stop by device name, goes in `C:`
-- `NFS0` — a documented DOSDriver to copy and edit
-- `AmiNFSv3.doc` — the full manual: installation, every mount option,
-  Linux/NAS server setup (including the firewall hunt), tuning
-- `tests/nfswire.py` — the protocol harness: a hand-rolled
-  RPC/XDR/NFS3 client for Linux that doubles as the reference
-  implementation and regression gate
+Developed and tested on an A1200 with PiStorm, Emu68 and its built-in TCP/IP
+stack. Other stacks, such as Roadshow, should work but have not been tested.
 
 ## Quick start
 
-Amiga side: `nfs-handler` into `L:`, `NFSDismount` into `C:`, edit
-the `NFS0` DOSDriver's `Startup` line (host, export path, options),
-put it in `SYS:Storage/DOSDrivers`, and:
+On the Linux server, add one line to `/etc/exports` and run `exportfs -ra`:
 
-    Mount SYS:Storage/DOSDrivers/NFS0
-    List NFS0:
+    /srv/amiga 192.168.1.0/24(rw,insecure,no_subtree_check,all_squash,anonuid=1000,anongid=1000)
 
-Drag it to `DEVS:DOSDrivers` when you want it at every boot — the
-handler connects lazily, so mounting before the network is up costs
-nothing. Linux side, one `/etc/exports` line and three firewall
-ports; the Synology needs nothing at all. Details and the options
-table: `AmiNFSv3.doc`.
+If the server has a firewall, open TCP ports 111 and 2049 and the mountd port
+(often 20048).
+
+On the Amiga:
+
+1. Copy `nfs-handler` to `L:` and `NFSDismount` to `C:`.
+2. Edit the `Startup` line in `NFS0`:
+
+       Startup = "192.168.1.10:/srv/amiga VOLUME=Linux"
+
+3. Copy `NFS0` to `SYS:Storage/DOSDrivers` and mount it:
+
+       Mount SYS:Storage/DOSDrivers/NFS0
+       List NFS0:
+
+To mount at every boot, move `NFS0` to `DEVS:DOSDrivers`. To unmount, use
+`NFSDismount NFS0:`.
+
+## Options
+
+Options go after the path in the `Startup` line.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `VOLUME=name` | Volume name | last part of the path |
+| `UID=n` `GID=n` | User and group sent to the server | 1000, 1000 |
+| `TZ=[+\|-]H[:MM]` | Hours east of UTC, for file dates | 0 |
+| `CHARSET=UTF8\|RAW` | Filename encoding on the server | `UTF8` |
+| `RSIZE=n` `WSIZE=n` | Bytes per read and write request, 4096 to 131072 | 65536, 32768 |
+| `DEPTH=1..8` | Requests in flight during large transfers | 1 |
+
+The manual, [AmiNFSv3.doc](AmiNFSv3.doc), covers the options, server setup,
+tuning, limits and troubleshooting.
+
+## Speed
+
+| Test | Read | Write |
+|---|---|---|
+| 22.8 MB file with `C:Copy` | 14.2 MB/s | 13.1 MB/s |
+| 2.5 GB file, program with a 512 KB buffer | 65.6 MB/s | - |
+| 100 files of 10 KB | 143 files/s | 45 files/s |
+
+Measured with version 0.1 on an A1200 with PiStorm, against a Linux server on
+Wi-Fi, with `RSIZE=65536 WSIZE=16384 DEPTH=8`.
 
 ## Building
 
-Cross-compiled with Bebbo's `m68k-amigaos-gcc` (`make`). The handler
-is built `-nostartfiles -nostdlib` — its entry point is a jmp in
-`entry.c`, linked first, and the file provides its own `memcpy`-class
-primitives plus the `__mulsi3`/`udivmod` helpers this libgcc lacks.
-The lab notebook (`todo.md`) keeps the full build-by-build story,
-including the one-day 0.17 → 13.1 MB/s write campaign and the traps
-found on the way.
+`make` builds both programs with Bebbo's `m68k-amigaos-gcc`. Three tests run
+on the PC:
+
+- `make check`: filename conversion
+- `sh tests/check_jukebox.sh`: retries
+- `make test NFS_SERVER=<address> NFS_EXPORT=<path>`: the protocol, against a
+  real server. It creates and deletes files, so use a scratch directory.
+
+## Credits
+
+By Tobias Karlsson, with contributions from Harald Kueller
+([hkueller](https://github.com/hkueller)), Renaud Schweingruber
+([TuKo1982](https://github.com/TuKo1982)) and Björn Hutmacher
+([zyonee](https://github.com/zyonee)).
+
+MIT licence, see [LICENSE](LICENSE).

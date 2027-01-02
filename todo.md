@@ -335,3 +335,17 @@ XL:Catalogs/c.txt through an assign (fail -> ok), CD through assign,
 OpenFromLock: 209 -> all ok); hostname 192.168.68.114.nip.io mounts,
 a bad name fails cleanly; 2 MB copy both ways md5-identical, accents,
 rename, delete. Not yet on the real A1200.
+
+## 0.2b4 (2.1.2027): JUKEBOX retries (contributed), documents rewritten
+
+PR #5 by Björn Hutmacher (zyonee), merged as is: nfs_call() repeats a
+request answered with NFS3ERR_JUKEBOX after 5, 10, 20 and 40 ticks.
+Delay() on the packet port checked on dos 37.45, 40.3 and 47.30: queued
+packets stay put. tests/check_jukebox.sh fails on 0.2b3, passes now.
+OPEN: nfs_read_pipe/nfs_write_pipe (DEPTH > 1) do not retry.
+README, .doc, .readme and NFS0 rewritten from the source. NFS0 had the
+wrong RSIZE/WSIZE defaults and DEPTH limit.
+Verified in FS-UAE (3.2.1) with the handler from the archive, against
+this PC's export: list, type, > and >>, 2 MB both ways identical,
+MakeDir, Rename, Delete, assign into a drawer, NFSDismount and remount.
+The JUKEBOX answer itself was not provoked. Not yet on the real A1200.
