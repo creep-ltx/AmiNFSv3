@@ -65,10 +65,15 @@ SOURCE
 
 HISTORY
 
+  0.2b5  Fixed: damaged files without an error message. With DEPTH
+         above 1, if the server refused one block of a large
+         transfer (disk full, read error or file busy), the block
+         was skipped and the transfer reported as successful. All
+         earlier versions are affected: please update. Busy files
+         are now retried in large transfers too.
   0.2b4  Writing to a share no longer fails at once when the server
          answers that a file is temporarily busy (JUKEBOX). The
-         request is repeated up to four times. Large transfers with
-         DEPTH above 1 do not retry yet. By Bjoern Hutmacher
+         request is repeated up to four times. By Bjoern Hutmacher
          (github.com/zyonee). Manual and readme rewritten.
   0.2b3  Assigns into drawers on the server work: libraries,
          devices and other files are found through them. The server

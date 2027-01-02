@@ -1,4 +1,4 @@
-                    AmiNFSv3 0.2b4 - documentation
+                    AmiNFSv3 0.2b5 - documentation
                     ==============================
 
   AmiNFSv3 mounts a directory shared by a Linux machine or a NAS as
@@ -201,7 +201,7 @@
     ten seconds. The next access connects again.
   - If the server answers that a file is temporarily busy, the
     request is repeated up to four times, which takes up to 1.5
-    seconds. Large transfers with DEPTH above 1 do not retry.
+    seconds.
   - Each NFSDismount leaves about 35 KB of memory in use until the
     next reboot.
 
@@ -224,13 +224,20 @@
   10. HISTORY
   -----------
 
+  0.2b5  Fixed: damaged files without an error message. With DEPTH
+       above 1, if the server refused one block of a large transfer
+       (disk full, read error or file busy), the block was skipped
+       and the transfer reported as successful. Every version before
+       this one is affected. Such a transfer now gives an error, and
+       a busy file is retried here too. Read() and Write() return -1
+       on any error, also when part of the data was transferred.
+
   0.2b4  Retries when a file is temporarily busy. A server can
        answer a request with "try again later" (NFS3ERR_JUKEBOX),
        for example when another computer has the file open. That was
        passed on as an error, so redirecting Shell output to a share
        could fail the first time and work the second. The request is
-       now repeated up to four times, with growing pauses. Large
-       transfers with DEPTH above 1 do not retry yet. By Bjoern
+       now repeated up to four times, with growing pauses. By Bjoern
        Hutmacher (github.com/zyonee). The documentation is
        rewritten, and the defaults listed in NFS0 are corrected.
 

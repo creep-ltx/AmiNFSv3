@@ -342,7 +342,7 @@ PR #5 by Björn Hutmacher (zyonee), merged as is: nfs_call() repeats a
 request answered with NFS3ERR_JUKEBOX after 5, 10, 20 and 40 ticks.
 Delay() on the packet port checked on dos 37.45, 40.3 and 47.30: queued
 packets stay put. tests/check_jukebox.sh fails on 0.2b3, passes now.
-OPEN: nfs_read_pipe/nfs_write_pipe (DEPTH > 1) do not retry.
+nfs_read_pipe/nfs_write_pipe (DEPTH > 1) did not retry: see 0.2b5.
 README, .doc, .readme and NFS0 rewritten from the source. NFS0 had the
 wrong RSIZE/WSIZE defaults and DEPTH limit.
 Verified in FS-UAE (3.2.1) with the handler from the archive, against
@@ -354,3 +354,21 @@ files in a row), then INSTALLED there without a reboot
 (L:nfs-handler-0.2b3.bak kept); both daily shares list as before.
 Released 0.2b4: GitHub pre-release v0.2b4 and Aminet (AmiNFSv3.lha +
 .readme to new/), 2.1.2027.
+
+## 0.2b5 (2.1.2027): silent damage with DEPTH > 1 - fixed
+
+Found while adding JUKEBOX retries to the pipes: a slot whose reply was
+an error was freed, so the watermark jumped past its block and the
+whole Read/Write was reported as done. In every version since b16.
+- a failed slot stays busy: the watermark stops at its block
+- JUKEBOX: drain, then finish from the watermark with the sync path,
+  which waits and retries
+- a failed send of a short transfer's tail lost the tail: same cause
+- end of file inside a span returned the span's end, not the file's
+- an error after partial data gave a short count, which reads as end of
+  file to Copy; Read/Write now return -1 and keep the position
+- trimming after a failed write: to the reported end or the old size
+tests/faultproxy.py = a faulty server in front of a real one. FS-UAE
+3.2.1, DEPTH=8, 1 MB Copy, 14 cases (busy, always busy, disk full, I/O
+error, cut connection, mixed): 0.2b4 passes 4 and damages the file
+without an error in 10; 0.2b5 passes 14.

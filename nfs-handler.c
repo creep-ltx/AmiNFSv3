@@ -44,7 +44,7 @@ struct Library *SocketBase;
 LONG handler_main(void);
 
 static const char verstag[] __attribute__((used)) =
-    "$VER: nfs-handler 0.2b4 (2.1.2027)";
+    "$VER: nfs-handler 0.2b5 (2.1.2027)";
 
 /* ------------------------------------------------------------------ */
 /* mini libc (we link with -nostdlib; gcc also emits calls to these)  */
@@ -209,7 +209,9 @@ static void kputu(ULONG v)
 #define PMAP_PROG       100000
 #define PMAP_VERS       2
 #define PMAP_GETPORT    3
+#ifndef PMAP_PORT
 #define PMAP_PORT       111
+#endif
 
 #define MOUNT_PROG      100005
 #define MOUNT_VERS      3
@@ -217,7 +219,9 @@ static void kputu(ULONG v)
 
 #define NFS_PROG        100003
 #define NFS_VERS        3
+#ifndef NFS_PORT
 #define NFS_PORT        2049
+#endif
 
 #define NFS3_GETATTR    1
 #define NFS3_SETATTR    2
@@ -1153,7 +1157,7 @@ static LONG nfs_write_pipe(struct CFile *cf, ULONG offset,
                            const UBYTE *data, ULONG len, ULONG *written)
 {
     struct { ULONG xid, off, len; LONG busy; } sl[PIPE_MAX];
-    LONG nbusy = 0, err = 0, dead = 0;
+    LONG nbusy = 0, err = 0, dead = 0, again = 0;
     ULONG next = 0, wm, i, replies = 0;
 
     err = net_up();
@@ -1161,7 +1165,7 @@ static LONG nfs_write_pipe(struct CFile *cf, ULONG offset,
     for (i = 0; i < PIPE_MAX; i++) sl[i].busy = 0;
 
     for (;;) {
-        while (!err && !dead && next < len && nbusy < (LONG)g_depth) {
+        while (!err && !dead && !again && next < len && nbusy < (LONG)g_depth) {
             ULONG chunk = len - next;
             if (chunk > g_wsize) chunk = g_wsize;
             rpc_begin(NFS_PROG, NFS_VERS, NFS3_WRITE);
@@ -1195,9 +1199,12 @@ static LONG nfs_write_pipe(struct CFile *cf, ULONG offset,
 
             st = ub_u32(&u);
             if (st != 0) {
-                if (!err) err = nfs3_to_dos(st);
-                sl[i].busy = 0; nbusy--;
-                continue;              /* stop issuing, drain the rest */
+                /* stop issuing, drain the rest. The slot stays busy: its
+                 * bytes are not written, so the watermark stops there. */
+                if (st == NFS3ERR_JUKEBOX) again = 1;
+                else if (!err) err = nfs3_to_dos(st);
+                nbusy--;
+                continue;
             }
             wcc_data(&u);
             count = ub_u32(&u);
@@ -1225,7 +1232,7 @@ static LONG nfs_write_pipe(struct CFile *cf, ULONG offset,
                 pk_u64(0, offset + ro); pk_u32(rl); pk_u32(0);
                 pk_opaque(data + ro, rl);
                 sl[i].xid = g_xid; sl[i].off = ro; sl[i].len = rl;
-                if (rpc_send(g_sock)) { sl[i].busy = 0; nbusy--; dead = 1; break; }
+                if (rpc_send(g_sock)) { dead = 1; break; }   /* tail still owed */
             } else {
                 sl[i].busy = 0; nbusy--;
             }
@@ -1237,23 +1244,23 @@ static LONG nfs_write_pipe(struct CFile *cf, ULONG offset,
     for (i = 0; i < PIPE_MAX; i++)
         if (sl[i].busy && sl[i].off < wm) wm = sl[i].off;
 
-    if (dead) {
+    if (dead || (again && !err)) {
+        /* finish from the watermark one request at a time; nfs_call
+         * waits and retries when the server says JUKEBOX */
         ULONG more = 0;
-        LONG e2;
-        drop_conn();
-        e2 = nfs_write(cf, offset + wm, data + wm, len - wm, &more);
-        *written = e2 ? wm + more : len;
-        return e2;
+        if (dead) drop_conn();
+        err = nfs_write(cf, offset + wm, data + wm, len - wm, &more);
+        wm += more;
     }
     if (err) {
-        /* an append-style write may leave acked bytes past the failed
-         * chunk; trim so the file ends exactly where we say it does.
-         * Never shrink below the pre-write size. */
-        if (offset + wm >= cf->size) {
+        /* chunks past the failed one may have landed and made the file
+         * longer; trim it to what is reported, never below its old size */
+        if (err != ERROR_DEVICE_NOT_MOUNTED && offset + next > cf->size) {
             struct NfsArgs na;
             memset(&na, 0, sizeof(na));
             na.fh = cf->fh; na.fhlen = cf->fhlen;
-            na.set_size = 1; na.size = offset + wm;
+            na.set_size = 1;
+            na.size = offset + wm > cf->size ? offset + wm : cf->size;
             nfs_status_op(NFS3_SETATTR, &na);
         }
         *written = wm;
@@ -1272,8 +1279,8 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
                           UBYTE *dst, ULONG want, ULONG *got)
 {
     struct { ULONG xid, off, len; LONG busy; } sl[PIPE_MAX];
-    LONG nbusy = 0, err = 0, dead = 0, at_eof = 0;
-    ULONG next = 0, wm, i, replies = 0;
+    LONG nbusy = 0, err = 0, dead = 0, again = 0, at_eof = 0;
+    ULONG next = 0, wm, i, replies = 0, eof_off = want;
 
     err = net_up();
     if (err) { *got = 0; return err; }
@@ -1288,7 +1295,7 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
         if (csz < 8192) csz = 8192;
 
     for (;;) {
-        while (!err && !dead && !at_eof && next < want && nbusy < (LONG)g_depth) {
+        while (!err && !dead && !again && !at_eof && next < want && nbusy < (LONG)g_depth) {
             ULONG chunk = want - next;
             if (chunk > csz) chunk = csz;
             rpc_begin(NFS_PROG, NFS_VERS, NFS3_READ);
@@ -1317,8 +1324,10 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
 
             st = ub_u32(&u);
             if (st != 0) {
-                if (!err) err = nfs3_to_dos(st);
-                sl[i].busy = 0; nbusy--;
+                /* as in nfs_write_pipe: the slot stays busy */
+                if (st == NFS3ERR_JUKEBOX) again = 1;
+                else if (!err) err = nfs3_to_dos(st);
+                nbusy--;
                 continue;
             }
             ub_postop_attr(&u, &a);
@@ -1340,9 +1349,12 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
                 pk_opaque(cf->fh, cf->fhlen);
                 pk_u64(0, offset + ro); pk_u32(rl);
                 sl[i].xid = g_xid; sl[i].off = ro; sl[i].len = rl;
-                if (rpc_send(g_sock)) { sl[i].busy = 0; nbusy--; dead = 1; break; }
+                if (rpc_send(g_sock)) { dead = 1; break; }   /* tail still owed */
             } else {
-                if (eof && sl[i].off + count < want) at_eof = 1;
+                if (eof && sl[i].off + count < want) {
+                    at_eof = 1;
+                    if (sl[i].off + count < eof_off) eof_off = sl[i].off + count;
+                }
                 sl[i].busy = 0; nbusy--;
             }
         }
@@ -1352,13 +1364,14 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
     for (i = 0; i < PIPE_MAX; i++)
         if (sl[i].busy && sl[i].off < wm) wm = sl[i].off;
 
-    if (dead) {
-        /* transport died: reconnect and finish from the watermark with
-         * the synchronous path (absolute offsets, idempotent). nfs_read
+    if (at_eof && eof_off <= wm) { *got = eof_off; return 0; }
+    if (dead || (again && !err)) {
+        /* transport died, or the server said JUKEBOX: finish from the
+         * watermark with the synchronous path (absolute offsets, idempotent). nfs_read
          * works relative to cf->pos, so borrow it briefly. */
         ULONG more = 0, save = cf->pos;
         LONG e2;
-        drop_conn();
+        if (dead) drop_conn();
         cf->pos = offset + wm;
         e2 = nfs_read(cf, dst + wm, want - wm, &more);
         cf->pos = save;
@@ -1366,7 +1379,6 @@ static LONG nfs_read_pipe(struct CFile *cf, ULONG offset,
         return e2;
     }
     if (err) { *got = wm; return err; }
-    if (at_eof) { *got = wm; return 0; }   /* eof mid-span: contiguous only */
     *got = want;
     return 0;
     }
@@ -1886,7 +1898,9 @@ static void act_read(struct DosPacket *pkt)
     err = (g_depth > 1 && want >= 32768)
         ? nfs_read_pipe(cf, cf->pos, dst, want, &got)
         : nfs_read(cf, dst, want, &got);
-    if (err && got == 0) { pkt->dp_Res1 = -1; pkt->dp_Res2 = err; return; }
+    /* an error is -1 even if some bytes came: a short count would read as
+     * the end of the file. The position stays, so a retry is safe. */
+    if (err) { pkt->dp_Res1 = -1; pkt->dp_Res2 = err; return; }
     cf->pos += got;
     pkt->dp_Res1 = got;
     pkt->dp_Res2 = 0;
@@ -1967,9 +1981,9 @@ static void act_write(struct DosPacket *pkt)
     err = (g_depth > 1 && want > g_wsize)
         ? nfs_write_pipe(cf, cf->pos, src, want, &done)
         : nfs_write(cf, cf->pos, src, want, &done);
+    if (cf->pos + done > cf->size) cf->size = cf->pos + done;
+    if (err) { pkt->dp_Res1 = -1; pkt->dp_Res2 = err; return; }   /* as act_read */
     cf->pos += done;
-    if (cf->pos > cf->size) cf->size = cf->pos;
-    if (err && done == 0) { pkt->dp_Res1 = -1; pkt->dp_Res2 = err; return; }
     pkt->dp_Res1 = done;
     pkt->dp_Res2 = 0;
 }

@@ -85,12 +85,14 @@ Wi-Fi, with `RSIZE=65536 WSIZE=16384 DEPTH=8`.
 ## Building
 
 `make` builds both programs with Bebbo's `m68k-amigaos-gcc`. Three tests run
-on the PC:
+on the PC, and a fourth needs an Amiga or an emulator:
 
 - `make check`: filename conversion
 - `sh tests/check_jukebox.sh`: retries
 - `make test NFS_SERVER=<address> NFS_EXPORT=<path>`: the protocol, against a
   real server. It creates and deletes files, so use a scratch directory.
+- `tests/faultproxy.py`: sits between the handler and a real server, and
+  answers some requests with errors or cuts the connection
 
 ## Credits
 

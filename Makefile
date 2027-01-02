@@ -19,7 +19,7 @@ endif
 # seen on the A1200, gone with the pass off (as in every program of the
 # terminal family: Knowledge/amiga/toolchain-and-testing.md).
 CFLAGS  = -O2 -noixemul -fomit-frame-pointer -fbbb=- \
-          -Wall -Wno-pointer-sign -nostartfiles -nostdlib
+          -Wall -Wno-pointer-sign -nostartfiles -nostdlib $(EXTRA)
 LIBGCC  = $(shell $(CC) -noixemul -print-libgcc-file-name)
 
 all: nfs-handler NFSDismount
