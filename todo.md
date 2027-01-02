@@ -372,3 +372,5 @@ tests/faultproxy.py = a faulty server in front of a real one. FS-UAE
 3.2.1, DEPTH=8, 1 MB Copy, 14 cases (busy, always busy, disk full, I/O
 error, cut connection, mixed): 0.2b4 passes 4 and damages the file
 without an error in 10; 0.2b5 passes 14.
+Released 0.2b5: GitHub pre-release v0.2b5 and Aminet (to new/), and
+installed on the A1200 (L:nfs-handler-0.2b4.bak kept), 2.1.2027.
